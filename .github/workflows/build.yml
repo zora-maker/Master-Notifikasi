@@ -15,25 +15,29 @@ jobs:
     timeout-minutes: 40
 
     steps:
-
-      # 1. Mengambil repository
+      # 1. Checkout Repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Mencari dan mengekstrak ZIP
-      - name: Find and Extract ZIP
+      # 2. Cari dan Ekstrak ZIP
+      - name: Extract Android Project
         shell: bash
         run: |
+          echo "Mencari file ZIP..."
+
           ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: File ZIP tidak ditemukan!"
+            echo "ERROR: ZIP tidak ditemukan!"
+            ls -la
             exit 1
           fi
 
           echo "ZIP ditemukan: $ZIP_FILE"
 
           mkdir -p project
+
+          unzip -t "$ZIP_FILE"
           unzip -o "$ZIP_FILE" -d project
 
           PROJECT_DIR="project/MasterAhliNotifikasi"
@@ -44,31 +48,36 @@ jobs:
             exit 1
           fi
 
+          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            echo "ERROR: settings.gradle.kts tidak ditemukan!"
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Proyek berhasil diekstrak."
+          echo "Ekstraksi berhasil!"
 
-      # 3. Menyiapkan Java 17
+      # 3. Setup Java 17
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 4. Memeriksa Android SDK
+      # 4. Verifikasi Android SDK
       - name: Verify Android SDK
         shell: bash
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
 
-          if [ -z "$ANDROID_HOME" ]; then
-            echo "ERROR: ANDROID_HOME belum tersedia!"
+          if [ ! -d "$ANDROID_HOME" ]; then
+            echo "ERROR: Android SDK tidak ditemukan!"
             exit 1
           fi
 
-          ls "$ANDROID_HOME"
+          echo "Android SDK tersedia."
 
-      # 5. Memasang Android SDK
+      # 5. Install Android SDK
       - name: Install Android SDK Packages
         shell: bash
         run: |
@@ -80,32 +89,32 @@ jobs:
             exit 1
           fi
 
-          echo "Menggunakan SDK Manager: $SDKMANAGER"
-
           yes | "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" --licenses || true
+            --sdk_root="$ANDROID_HOME" \
+            --licenses || true
 
           "$SDKMANAGER" \
             --sdk_root="$ANDROID_HOME" \
+            --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      # 6. Menyiapkan Gradle
+      # 6. Setup Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # 7. Build APK Debug
+      # 7. Build APK
       - name: Build Debug APK
         shell: bash
         run: |
-          chmod +x "$PROJECT_DIR/gradlew"
-
           cd "$PROJECT_DIR"
+
+          chmod +x gradlew
 
           ./gradlew testDebugUnitTest assembleDebug --stacktrace
 
-      # 8. Mengunggah APK
+      # 8. Upload APK
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
