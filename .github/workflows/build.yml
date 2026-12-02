@@ -2,52 +2,69 @@ name: Build Master Notifikasi
 
 on:
   push:
-   branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
- contents: read
+  contents: read
 
 jobs:
- build:
-  runs-on: ubuntu-latest
-  timeout-minutes: 40
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
 
-  steps:
-  - name: Checkout Repository
-    uses: actions/checkout@v4
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-  - name: Verify ZIP
-    run: |
-      test -f MasterAhliNotifikasi-Tahap1.zip
+      - name: Find and Extract ZIP
+        run: |
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
 
-  - name: Extract Project
-    run: |
-      unzip -q MasterAhliNotifikasi-Tahap1.zip -d project
-      test -f project/MasterAhliNotifikasi/gradlew
-      test -f project/MasterAhliNotifikasi/settings.gradle.kts
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: ZIP tidak ditemukan!"
+            exit 1
+          fi
 
-  - name: Setup Java 17
-    uses: actions/setup-java@v4
-    with:
-      distribution: temurin
-      java-version: '17'
+          echo "ZIP ditemukan: $ZIP_FILE"
 
-  - name: Setup Android SDK
-    uses: android-actions/setup-android@v3
+          mkdir -p project
+          unzip -o "$ZIP_FILE" -d project
 
-  - name: Setup Gradle
-    uses: gradle/actions/setup-gradle@v4
+          GRADLE_FILE=$(find project -name gradlew -type f | head -n 1)
 
-  - name: Build Debug APK
-    working-directory: project/MasterAhliNotifikasi
-    run: |
-      chmod +x gradlew
-      ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "ERROR: gradlew tidak ditemukan!"
+            find project -maxdepth 4 -type f
+            exit 1
+          fi
 
-  - name: Upload APK
-    uses: actions/upload-artifact@v4
-    with:
-      name: MasterNotifikasi-debug-apk
-      path: project/MasterAhliNotifikasi/app/build/outputs/apk/debug/*.apk
-      if-no-files-found: error
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Lokasi proyek: $PROJECT_DIR"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Debug APK
+        run: |
+          chmod +x "$PROJECT_DIR/gradlew"
+          cd "$PROJECT_DIR"
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MasterNotifikasi-debug-apk
+          path: project/**/app/build/outputs/apk/debug/*.apk
